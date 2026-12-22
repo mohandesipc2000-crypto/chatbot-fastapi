@@ -10,8 +10,9 @@
 
 ## 📸 نمای پروژه
 
-![PersianBot UI](screenshot.png)
-
+<p align="center">
+  <img src="screenshot.png" alt="PersianBot UI" width="750">
+</p>
 ## ✨ ویژگی‌ها
 
 - 💬 **چت فارسی‌زبان**: پاسخ‌های روان و طبیعی با مدل‌های AvalAI (سازگار با OpenAI).
