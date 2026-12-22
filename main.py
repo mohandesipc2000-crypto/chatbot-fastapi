@@ -5,16 +5,18 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from groq import Groq
+from openai import OpenAI
 
 load_dotenv()
 
 app = FastAPI(title="Chatbot API")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
-MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-
+client = OpenAI(
+    api_key=os.environ.get("AVALAI_API_KEY"),
+    base_url="https://api.avalai.ir/v1"
+)
+MODEL = os.environ.get("AVALAI_MODEL", "gemini-3.1-flash-lite")
 SYSTEM_PROMPT = """تو PersianBot هستی، یک دستیار هوشمند فارسی‌زبان.
 
 قوانین:
