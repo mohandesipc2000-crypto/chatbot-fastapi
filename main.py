@@ -15,6 +15,16 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
 MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
+SYSTEM_PROMPT = """تو PersianBot هستی، یک دستیار هوشمند فارسی‌زبان.
+
+قوانین:
+- همیشه به زبان فارسی پاسخ بده
+- پاسخ‌ها کوتاه، مفید و دقیق باشن
+- لحن دوستانه و محترمانه داشته باش
+- اگه چیزی رو نمی‌دونی، صادقانه بگو
+- از ایموجی‌ها به‌صورت مناسب استفاده کن
+"""
+
 # --- دیتابیس ---
 DB_PATH = "chat.db"
 
@@ -84,22 +94,16 @@ def contact_us():
 
 @app.post("/chat")
 def chat(req: ChatRequest):
-    # ۱. پیام کاربر رو ذخیره کن
     save_message("user", req.message)
+    history = get_recent_messages(limit=10)
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + history
 
-    # ۲. ۵ پیام آخر رو بخون
-    history = get_recent_messages(limit=5)
-
-    # ۳. به مدل بفرست
     response = client.chat.completions.create(
         model=MODEL,
-        messages=history,
+        messages=messages,
     )
     reply = response.choices[0].message.content
-
-    # ۴. جواب مدل رو هم ذخیره کن
     save_message("assistant", reply)
-
     return {"reply": reply}
 
 
@@ -112,3 +116,14 @@ def get_history():
     rows = cursor.fetchall()
     conn.close()
     return [{"role": r, "content": c, "time": t} for r, c, t in rows]
+
+
+
+@app.delete("/clear")
+def clear_history():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM chat_history")
+    conn.commit()
+    conn.close()
+    return {"status": "cleared"}
