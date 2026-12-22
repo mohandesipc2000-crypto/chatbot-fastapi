@@ -7,6 +7,9 @@
 ![AvalAI](https://img.shields.io/badge/LLM-AvalAI-orange)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
+## 📸 نمای پروژه
+
+![PersianBot UI](screenshot.png)
 ---
 
 ## ✨ ویژگی‌ها
