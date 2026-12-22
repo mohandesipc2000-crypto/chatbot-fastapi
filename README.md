@@ -11,7 +11,6 @@
 ## 📸 نمای پروژه
 
 ![PersianBot UI](screenshot.png)
----
 
 ## ✨ ویژگی‌ها
 
