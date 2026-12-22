@@ -59,6 +59,17 @@
             transition: opacity 0.2s;
         }
         .msg-wrapper:hover .copy-btn { opacity: 1; }
+
+        .typing-cursor {
+            display: inline-block;
+            width: 2px;
+            height: 1em;
+            background: #f97316;
+            margin-right: 2px;
+            vertical-align: text-bottom;
+            animation: blink 1s steps(1) infinite;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
     </style>
 </head>
 <body class="h-screen flex items-center justify-center p-3 md:p-6 text-gray-100 overflow-hidden">
@@ -147,6 +158,16 @@
         const sendBtn = document.getElementById('send-btn');
         const clearBtn = document.getElementById('clear-btn');
 
+        // --- تنظیمات سرعت تایپ‌رایتر ---
+        const TYPE_SPEED_MS = 18;     // فاصله بین هر تیک (میلی‌ثانیه)
+        const CHARS_PER_TICK = 2;     // تعداد کاراکتر در هر تیک
+
+        let typingTimer = null;
+        let typeQueue = [];
+        let typeTargetEl = null;
+        let isStreamDone = false;
+        let onTypingComplete = null;
+
         function nowTime() {
             return new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
         }
@@ -156,7 +177,7 @@
         }
 
         function hideWelcome() {
-            if (welcome) welcome.remove();
+            if (welcome && welcome.parentNode) welcome.remove();
         }
 
         function addMessage(text, sender, isError = false) {
@@ -208,55 +229,212 @@
             scrollBottom();
         }
 
-        function showTyping() {
+        function addStreamingBubble() {
             hideWelcome();
             const wrapper = document.createElement('div');
-            wrapper.id = 'typing';
             wrapper.className = 'msg-wrapper msg-animate flex gap-2.5';
 
             wrapper.innerHTML = `
                 <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-500 to-orange-700 flex items-center justify-center text-sm shrink-0">🤖</div>
-                <div class="bg-white/[0.06] border border-white/10 rounded-2xl rounded-tr-md px-4 py-3 flex items-center gap-1.5">
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
-                    <span class="typing-dot"></span>
+                <div class="flex flex-col items-end max-w-[80%]">
+                    <div class="bubble-box bg-white/[0.06] border border-white/10 text-gray-100 rounded-2xl rounded-tr-md px-4 py-2.5 text-sm leading-relaxed">
+                        <span class="bubble-text"></span><span class="typing-cursor"></span>
+                    </div>
                 </div>`;
             chatBox.appendChild(wrapper);
             scrollBottom();
+            return wrapper;
         }
 
-        function removeTyping() {
-            const t = document.getElementById('typing');
-            if (t) t.remove();
+        function finishStreamingBubble(wrapper, finalText = null, isError = false) {
+            const bubbleWrap = wrapper.querySelector('div.flex.flex-col');
+            const bubble = wrapper.querySelector('.bubble-box');
+            const textEl = wrapper.querySelector('.bubble-text');
+            const cursor = wrapper.querySelector('.typing-cursor');
+
+            if (cursor) cursor.remove();
+            if (finalText !== null && finalText !== undefined) {
+                textEl.textContent = finalText;
+            }
+
+            if (isError) {
+                bubble.className = 'bubble-box bg-red-500/10 border border-red-500/30 text-red-300 rounded-2xl rounded-tr-md px-4 py-2.5 text-sm leading-relaxed';
+                scrollBottom();
+                return;
+            }
+
+            const meta = document.createElement('span');
+            meta.className = 'text-[10px] text-gray-500 mt-1 px-1';
+            meta.textContent = nowTime();
+            bubbleWrap.appendChild(meta);
+
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'copy-btn mt-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-orange-500/20 text-[10px] text-gray-400 hover:text-orange-400 transition-all';
+            copyBtn.textContent = '📋 کپی';
+            copyBtn.onclick = () => {
+                navigator.clipboard.writeText(textEl.textContent || '');
+                copyBtn.textContent = '✅ کپی شد';
+                setTimeout(() => copyBtn.textContent = '📋 کپی', 1500);
+            };
+            bubbleWrap.appendChild(copyBtn);
+            scrollBottom();
         }
 
+        // --- منطق تایپ‌رایتر ---
+        function resetTypewriter(targetEl, onDone) {
+            if (typingTimer) {
+                clearInterval(typingTimer);
+                typingTimer = null;
+            }
+            typeQueue = [];
+            typeTargetEl = targetEl;
+            isStreamDone = false;
+            onTypingComplete = onDone;
+            if (typeTargetEl) typeTargetEl.textContent = '';
+        }
+
+        function enqueueText(chunk) {
+            if (!chunk) return;
+            for (const ch of chunk) {
+                typeQueue.push(ch);
+            }
+            if (!typingTimer) startTyping();
+        }
+
+        function startTyping() {
+            if (typingTimer) return;
+            typingTimer = setInterval(() => {
+                if (!typeTargetEl) {
+                    clearInterval(typingTimer);
+                    typingTimer = null;
+                    return;
+                }
+
+                if (typeQueue.length === 0) {
+                    clearInterval(typingTimer);
+                    typingTimer = null;
+                    if (isStreamDone && onTypingComplete) {
+                        const cb = onTypingComplete;
+                        onTypingComplete = null;
+                        cb();
+                    }
+                    return;
+                }
+
+                let added = '';
+                let count = 0;
+
+                while (typeQueue.length > 0 && count < CHARS_PER_TICK) {
+                    added += typeQueue.shift();
+                    count++;
+
+                    // نیم‌فاصله، اعراب و کاراکترهای ترکیبی را با حرف قبلی یکجا نمایش بده تا فارسی نشکند
+                    while (typeQueue.length > 0) {
+                        const code = typeQueue[0].charCodeAt(0);
+                        const isDiacritic =
+                            (code >= 0x064B && code <= 0x065F) || // اعراب
+                            code === 0x200C || code === 0x200D || // ZWNJ / ZWJ
+                            (code >= 0x0670 && code <= 0x0673);
+                        if (!isDiacritic) break;
+                        added += typeQueue.shift();
+                    }
+                }
+
+                typeTargetEl.textContent += added;
+                scrollBottom();
+            }, TYPE_SPEED_MS);
+        }
+
+        function markStreamDone() {
+            isStreamDone = true;
+            if (typeQueue.length === 0 && !typingTimer && onTypingComplete) {
+                const cb = onTypingComplete;
+                onTypingComplete = null;
+                cb();
+            }
+        }
+
+        function abortTypewriter() {
+            if (typingTimer) {
+                clearInterval(typingTimer);
+                typingTimer = null;
+            }
+            typeQueue = [];
+            onTypingComplete = null;
+        }
+
+        // --- ارسال پیام و دریافت استریم ---
         async function sendMessage(message) {
             addMessage(message, 'user');
             input.value = '';
             sendBtn.disabled = true;
-            showTyping();
+
+            const botBubble = addStreamingBubble();
+            const textEl = botBubble.querySelector('.bubble-text');
+
+            resetTypewriter(textEl, () => {
+                finishStreamingBubble(botBubble, null, false);
+                sendBtn.disabled = false;
+                input.focus();
+            });
 
             try {
-                const res = await fetch('/chat', {
+                const res = await fetch('/chat/stream', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ message })
                 });
 
-                if (!res.ok) throw new Error('server error');
-                const data = await res.json();
-                removeTyping();
-                addMessage(data.reply, 'bot');
+                if (!res.ok || !res.body) throw new Error('server error');
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+                    const parts = buffer.split('\n\n');
+                    buffer = parts.pop() || '';
+
+                    for (const part of parts) {
+                        const line = part.trim();
+                        if (!line.startsWith('data:')) continue;
+                        const data = line.replace(/^data:\s*/, '');
+
+                        if (data === '[DONE]') {
+                            markStreamDone();
+                            return;
+                        }
+
+                        try {
+                            const parsed = JSON.parse(data);
+                            if (parsed.error) {
+                                abortTypewriter();
+                                finishStreamingBubble(botBubble, 'خطا: ' + parsed.error, true);
+                                sendBtn.disabled = false;
+                                input.focus();
+                                return;
+                            } else if (parsed.token) {
+                                enqueueText(parsed.token);
+                            }
+                        } catch (_) {}
+                    }
+                }
+
+                markStreamDone();
             } catch (err) {
-                removeTyping();
-                addMessage('متاسفانه مشکلی پیش اومد. دوباره امتحان کن.', 'bot', true);
-            } finally {
+                abortTypewriter();
+                finishStreamingBubble(botBubble, 'متاسفانه مشکلی پیش اومد. دوباره امتحان کن.', true);
                 sendBtn.disabled = false;
                 input.focus();
             }
         }
 
-        // --- Load History ---
+        // --- بارگذاری تاریخچه ---
         async function loadHistory() {
             try {
                 const res = await fetch('/history');
@@ -292,11 +470,11 @@
 
         clearBtn.addEventListener('click', async () => {
             if (!confirm('مطمئنی می‌خوای کل چت پاک بشه؟')) return;
-                try {
+            try {
                 await fetch('/clear', { method: 'DELETE' });
                 chatBox.innerHTML = '';
                 location.reload();
-            }   catch (err) {
+            } catch (err) {
                 console.error('خطا در پاک کردن:', err);
             }
         });
